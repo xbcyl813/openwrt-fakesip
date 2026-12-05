@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - sdk_ver: "23.05.5"
+          - sdk_ver: "24.10.5"
             format: "ipk"
           - sdk_ver: "25.12.6"
             format: "apk"
@@ -49,23 +49,43 @@ jobs:
         uses: actions/cache@v4
         with:
           path: sdk
-          key: openwrt-sdk-x86_64-v3-${{ matrix.sdk_ver }}
+          key: openwrt-sdk-x86_64-v4-${{ matrix.sdk_ver }}-${{ matrix.format }}
 
       - name: Download and setup SDK (Skipped if cached)
         if: steps.cache-sdk.outputs.cache-hit != 'true'
         env:
           VER: ${{ matrix.sdk_ver }}
         run: |
-          HOST="downloads.openwrt.org"
+          set -e
           PATH_DIR="releases/${VER}/targets/x86/64/"
-          SDK_URL="https://${HOST}/${PATH_DIR}"
-          SDK_FILE=$(curl -fsSL "$SDK_URL" | grep -oE "openwrt-sdk-${VER}-x86-64_gcc-[^\"']+\.tar\.(xz|zst)" | head -n 1)
-          test -n "$SDK_FILE"
-          echo "Downloading ${SDK_URL}${SDK_FILE}..."
-          wget -q "${SDK_URL}${SDK_FILE}"
+          SDK_FILE=""
+          BASE_URL=""
+
+          for host in "downloads.openwrt.org" "archive.openwrt.org"; do
+            url="https://${host}/${PATH_DIR}"
+            echo "Checking ${url} ..."
+            found=$(curl -fsSL --retry 3 --retry-delay 3 "$url" \
+              | grep -oE "openwrt-sdk-${VER}-x86-64_gcc-[^\"']+\.tar\.(xz|zst)" \
+              | head -n 1 || true)
+            if [ -n "$found" ]; then
+              SDK_FILE="$found"
+              BASE_URL="$url"
+              break
+            fi
+          done
+
+          if [ -z "$SDK_FILE" ] || [ -z "$BASE_URL" ]; then
+            echo "Error: Could not find SDK archive for version ${VER} on x86/64." >&2
+            exit 1
+          fi
+
+          echo "Downloading ${BASE_URL}${SDK_FILE}..."
+          curl -fL --retry 3 --retry-delay 5 "${BASE_URL}${SDK_FILE}" -o "${SDK_FILE}"
+
           mkdir -p sdk
           tar -xf "$SDK_FILE" -C sdk --strip-components=1
           rm -f "$SDK_FILE"
+
           cd sdk
           ./scripts/feeds update -a
           ./scripts/feeds install -a
@@ -76,6 +96,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
         run: |
+          set -e
           rm -rf sdk/package/fakesip sdk/package/luci-app-fakesip
           cp -r fakesip-src/fakesip sdk/package/
           cp -r fakesip-src/luci-app-fakesip sdk/package/
@@ -102,6 +123,7 @@ jobs:
 
       - name: Compile fakesip and luci-app-fakesip
         run: |
+          set -e
           cd sdk
           rm -rf bin/packages/ build_dir/target-*/fakesip build_dir/target-*/luci-app-fakesip
           make defconfig
@@ -113,6 +135,7 @@ jobs:
           SDK_VER: ${{ matrix.sdk_ver }}
           FMT: ${{ matrix.format }}
         run: |
+          set -e
           mkdir -p release_files
           while IFS= read -r -d '' pkg; do
             base=$(basename "$pkg")
@@ -120,6 +143,8 @@ jobs:
             stem="${base%.*}"
             cp "$pkg" "release_files/${stem}_ow${SDK_VER}_x86_64.${ext}"
           done < <(find sdk/bin/ -type f \( -name "*fakesip*.ipk" -o -name "*fakesip*.apk" \) -print0)
+
+          test -n "$(ls -A release_files)"
           ls -lh release_files/
 
       - name: Upload build artifacts
