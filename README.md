@@ -1,3 +1,5 @@
+[中文说明] | [English](./README_EN.md)
+
 FakeSIP — OpenWrt UDP 流量伪装插件
 
 基于 nftables（fw4）与 NFQUEUE 的 OpenWrt UDP 流量伪装服务，配套提供 LuCI JavaScript 管理界面。
