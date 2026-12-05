@@ -1,3 +1,5 @@
+[中文说明](./README.md) | [English]
+
 FakeSIP — OpenWrt UDP Traffic Disguise Plugin
 
 UDP traffic disguise daemon for OpenWrt powered by nftables (fw4) and NFQUEUE, paired with a LuCI JavaScript management interface.
