@@ -1,0 +1,241 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_Hans\n"
+
+msgid "FakeSIP"
+msgstr "FakeSIP"
+
+msgid "UDP traffic disguise via nftables and NFQUEUE (fw4)."
+msgstr "基于 nftables 与 NFQUEUE（fw4）的 UDP 流量伪装服务。"
+
+msgid "Service Status"
+msgstr "服务状态"
+
+msgid "Running (PID: %s)"
+msgstr "运行中（PID：%s）"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "nft IPv4 Table: %s"
+msgstr "nft IPv4 表：%s"
+
+msgid "nft IPv6 Table: %s"
+msgstr "nft IPv6 表：%s"
+
+msgid "Active"
+msgstr "已生效"
+
+msgid "Inactive"
+msgstr "未生效"
+
+msgid "Reload Service"
+msgstr "重载服务"
+
+msgid "FakeSIP service reloaded."
+msgstr "FakeSIP 服务已重载。"
+
+msgid "Basic Settings"
+msgstr "基础设置"
+
+msgid "Advanced Settings"
+msgstr "高级设置"
+
+msgid "24h Logs"
+msgstr "24小时日志"
+
+msgid "Enable FakeSIP"
+msgstr "启用 FakeSIP"
+
+msgid "Start and supervise FakeSIP with procd."
+msgstr "通过 procd 托管启动并守护 FakeSIP 进程。"
+
+msgid "Target Network Interfaces"
+msgstr "目标网络接口"
+
+msgid "Select one or more existing network interfaces (typically WAN or PPPoE WAN)."
+msgstr "从现有网络接口中选择一个或多个（通常为 WAN 或 PPPoE 拨号接口）。"
+
+msgid "IP Protocol"
+msgstr "协议版本"
+
+msgid "Choose dual-stack, IPv4 only, or IPv6 only processing."
+msgstr "选择双栈、仅 IPv4 或仅 IPv6 处理。"
+
+msgid "Dual-Stack (IPv4 + IPv6)"
+msgstr "双栈（IPv4 + IPv6）"
+
+msgid "IPv4 Only (-4)"
+msgstr "仅 IPv4（-4）"
+
+msgid "IPv6 Only (-6)"
+msgstr "仅 IPv6（-6）"
+
+msgid "Packet Direction"
+msgstr "处理方向"
+
+msgid "Choose bidirectional, outbound, or inbound UDP processing."
+msgstr "选择双向、仅出站或仅入站 UDP 处理。"
+
+msgid "Bidirectional (Inbound + Outbound)"
+msgstr "双向（出站 + 入站）"
+
+msgid "Outbound Only"
+msgstr "仅出站"
+
+msgid "Inbound Only"
+msgstr "仅入站"
+
+msgid "Payload Mode"
+msgstr "伪装负载模式"
+
+msgid "Use SIP INVITE URI disguise or a custom binary payload file."
+msgstr "使用 SIP INVITE URI 伪装或自定义二进制负载文件。"
+
+msgid "SIP URI"
+msgstr "SIP URI"
+
+msgid "Custom Binary File (-b)"
+msgstr "自定义二进制文件（-b）"
+
+msgid "Active SIP URI (-u)"
+msgstr "当前使用的 SIP URI（-u）"
+
+msgid "Select a SIP URI from the list below (format: sip:user@host). Leave empty for random generation."
+msgstr "从下方列表中选择一个 SIP URI（格式：sip:user@host），留空则使用随机生成的标识。"
+
+msgid "Random Built-in SIP URI"
+msgstr "随机内置 SIP URI"
+
+msgid "SIP URI must start with \"sip:\"."
+msgstr "SIP URI 必须以“sip:”开头。"
+
+msgid "Manage Custom SIP URIs"
+msgstr "自定义 SIP URI 列表维护"
+
+msgid "Add or remove custom SIP URIs (e.g., sip:742918365@voip.qq.com). Save and apply to refresh the selection list."
+msgstr "添加或删除自定义 SIP URI（例如 sip:742918365@voip.qq.com），保存并应用后刷新下拉列表。"
+
+msgid "Each SIP URI must start with \"sip:\"."
+msgstr "每条 SIP URI 都必须以“sip:”开头。"
+
+msgid "Custom Binary Payload File (-b)"
+msgstr "自定义二进制负载文件（-b）"
+
+msgid "Path to a binary payload file on the router (max ~1200 bytes; avoid filling flash storage)."
+msgstr "路由器上自定义二进制负载文件的路径（最大约 1200 字节；注意避免占满闪存空间）。"
+
+msgid "Enable Logging"
+msgstr "启用日志记录"
+
+msgid "Disabled by default. When enabled, writes logs to /tmp/fakesip.log and retains only the last 24 hours."
+msgstr "默认关闭。开启后写入 /tmp/fakesip.log，并仅保留最近 24 小时日志。"
+
+msgid "Silent Mode (-s)"
+msgstr "静默模式（-s）"
+
+msgid "Reduce verbose per-packet log output to save CPU and log size."
+msgstr "减少逐包详细日志输出，以节省 CPU 与日志占用。"
+
+msgid "Log File Path (-w)"
+msgstr "日志文件路径（-w）"
+
+msgid "Default: /tmp/fakesip.log (stored in tmpfs; only the last 24 hours are kept)."
+msgstr "默认：/tmp/fakesip.log（位于 tmpfs 内存中；仅保留最近 24 小时）。"
+
+msgid "Skip Firewall Rules (-f)"
+msgstr "跳过自动防火墙规则（-f）"
+
+msgid "Role: Do not create or remove nftables rules automatically. | Default: Off | Range: On / Off."
+msgstr "作用：不自动创建或清理 nftables 规则。| 默认：关闭 | 范围：开 / 关。"
+
+msgid "NFQUEUE Number (-n)"
+msgstr "NFQUEUE 队列号（-n）"
+
+msgid "Role: Netfilter queue number for UDP packets. | Default: 513 | Allowed: 1..4294967295 (Recommended: 1..65535)."
+msgstr "作用：用于拦截 UDP 报文的 Netfilter 队列号。| 默认：513 | 允许：1..4294967295（建议：1..65535）。"
+
+msgid "Must be an integer between 1 and 4294967295."
+msgstr "必须为 1 到 4294967295 之间的整数。"
+
+msgid "Firewall Mark fwmark (-m)"
+msgstr "防火墙标记 fwmark（-m）"
+
+msgid "Role: Mark applied to generated fake packets to bypass queue loops. | Default: 0x10000 | Allowed: 1..4294967295 (decimal or 0x hex)."
+msgstr "作用：为伪造发出的数据包打上标记以绕过队列死循环。| 默认：0x10000 | 允许：1..4294967295（十进制或 0x 十六进制）。"
+
+msgid "Must be a non-zero integer up to 4294967295 (supports 0x hex)."
+msgstr "必须为 1 到 4294967295 之间的非零整数（支持 0x 十六进制）。"
+
+msgid "Firewall Mask fwmask (-x)"
+msgstr "防火墙掩码 fwmask（-x）"
+
+msgid "Role: Bitmask for matching fwmark. | Default: 0 (no separate mask) | Allowed: 0 or 1..4294967295; if non-zero, must satisfy (fwmark & fwmask) == fwmark."
+msgstr "作用：匹配 fwmark 时生效的位掩码。| 默认：0（不单独设掩码）| 允许：0 或 1..4294967295；非零时须满足 (fwmark & fwmask) == fwmark。"
+
+msgid "Must be 0 or an integer between 0 and 4294967295."
+msgstr "必须为 0 或 0 到 4294967295 之间的整数。"
+
+msgid "Invalid mask: must satisfy (fwmark & fwmask) == fwmark. Use 0 or align with fwmark."
+msgstr "掩码无效：必须满足 (fwmark & fwmask) == fwmark，请设为 0 或与 fwmark 对齐。"
+
+msgid "Align Mask with fwmark"
+msgstr "掩码对齐 fwmark"
+
+msgid "Set fwmask equal to current fwmark so (fwmark & fwmask) == fwmark holds automatically."
+msgstr "将 fwmask 设为与当前 fwmark 相同，使 (fwmark & fwmask) == fwmark 自动成立。"
+
+msgid "Align to fwmark"
+msgstr "一键对齐 fwmark"
+
+msgid "Repeat Count (-r)"
+msgstr "发包重复次数（-r）"
+
+msgid "Role: Number of times each fake UDP packet is sent. | Default: 2 | Allowed: 1..10 (Recommended: 1..4)."
+msgstr "作用：每条伪造 UDP 报文的发送次数。| 默认：2 | 允许：1..10（建议：1..4）。"
+
+msgid "Must be an integer between 1 and 10."
+msgstr "必须为 1 到 10 之间的整数。"
+
+msgid "Fixed TTL (-t)"
+msgstr "固定 TTL（-t）"
+
+msgid "Role: TTL or Hop Limit for fake packets. | Default: 3 | Allowed: 1..255."
+msgstr "作用：伪造报文的 TTL 或跳数限制（Hop Limit）。| 默认：3 | 允许：1..255。"
+
+msgid "Must be an integer between 1 and 255."
+msgstr "必须为 1 到 255 之间的整数。"
+
+msgid "Disable Hop Estimation (-g)"
+msgstr "禁用跳数估算（-g）"
+
+msgid "Role: Disable hop-count estimation and always use TTL. | Default: Off | Range: On / Off (conflicts with dynamic_pct > 0)."
+msgstr "作用：禁用跳数估算并始终使用固定 TTL。| 默认：关 | 范围：开 / 关（与 dynamic_pct > 0 冲突）。"
+
+msgid "Dynamic TTL Percentage (-y)"
+msgstr "动态 TTL 百分比（-y）"
+
+msgid "Role: Dynamically raise TTL to <pct>% of estimated hops when higher than TTL. | Default: 0 (disabled) | Allowed: 0..99 (requires no_hop_est = 0)."
+msgstr "作用：当估算跳数高于固定 TTL 时，按估算跳数的 <pct>% 动态抬升 TTL。| 默认：0（关闭）| 允许：0..99（需关闭禁用跳数估算）。"
+
+msgid "Must be an integer between 0 and 99."
+msgstr "必须为 0 到 99 之间的整数。"
+
+msgid "Cannot set dynamic_pct > 0 when hop estimation is disabled."
+msgstr "禁用跳数估算时不能将动态 TTL 百分比设为大于 0。"
+
+msgid "Loading logs..."
+msgstr "正在加载日志..."
+
+msgid "(No log entries within the last 24 hours)"
+msgstr "（最近 24 小时内暂无日志记录）"
+
+msgid "Retention: Last 24 hours only (lightweight prune)"
+msgstr "保留策略：仅保留最近 24 小时（轻量裁剪）"
+
+msgid "Refresh 24h Log"
+msgstr "刷新 24h 日志"
+
+msgid "Clear Log"
+msgstr "清空日志"
