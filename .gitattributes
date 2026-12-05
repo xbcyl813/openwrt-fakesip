@@ -1,0 +1,23 @@
+* text=auto eol=lf
+
+*.sh text eol=lf
+*.init text eol=lf
+*.hotplug text eol=lf
+*.fw text eol=lf
+*.config text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.po text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+Makefile text eol=lf
+makefile text eol=lf
+
+*.ipk binary
+*.apk binary
+*.tar.xz binary
+*.tar.zst binary
+*.gz binary
+*.png binary
+*.jpg binary
+*.jpeg binary
