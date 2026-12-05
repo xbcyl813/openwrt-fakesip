@@ -1,0 +1,183 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+STOP=15
+USE_PROCD=1
+
+PROG="/usr/bin/fakesip"
+CONFIG="fakesip"
+
+parse_uint() {
+	local val="$1"
+	[ -n "$val" ] || return 1
+	case "$val" in
+		0[xX][0-9a-fA-F]+)
+			printf "%u" "$((val))" 2>/dev/null
+			return $?
+			;;
+		[0-9]*)
+			printf "%u" "$((10#${val}))" 2>/dev/null
+			return $?
+			;;
+		*)
+			return 1
+			;;
+	esac
+}
+
+prune_log_24h() {
+	local logfile="$1"
+	[ -f "$logfile" ] || return 0
+
+	local now_ts cutoff_ts tmpfile
+	now_ts=$(date +%s 2>/dev/null) || return 0
+	cutoff_ts=$((now_ts - 86400))
+	tmpfile="${logfile}.tmp.$$"
+
+	awk -v cutoff="$cutoff_ts" '
+	function parse_ts(s,    cmd, out, rc) {
+		if (match(s, /^([0-9]{4})-([0-9]{2})-([0-9]{2})[ T]([0-9]{2}):([0-9]{2}):([0-9]{2})/, m)) {
+			cmd = sprintf("date -d \"%s-%s-%s %s:%s:%s\" +%%s 2>/dev/null", m[1], m[2], m[3], m[4], m[5], m[6])
+			cmd | getline out
+			rc = close(cmd)
+			if (rc == 0 && out ~ /^[0-9]+$/) {
+				return out + 0
+			}
+		}
+		return -1
+	}
+	{
+		ts = parse_ts($0)
+		if (ts < 0 || ts >= cutoff) {
+			print $0
+		}
+	}' "$logfile" > "$tmpfile" 2>/dev/null && mv "$tmpfile" "$logfile" || rm -f "$tmpfile"
+}
+
+validate_and_build_args() {
+	local enabled proto direction payload_mode sip_uri custom_file
+	local log_enabled log_file silent skip_fw
+	local nfqnum_raw fwmark_raw fwmask_raw repeat_raw ttl_raw no_hop_est dynamic_pct_raw
+	local nfqnum fwmark fwmask repeat ttl dynamic_pct
+	local check_and
+
+	config_get_bool enabled main enabled 0
+	[ "$enabled" -eq 1 ] || return 1
+
+	config_get proto main proto "both"
+	config_get direction main direction "both"
+	config_get payload_mode main payload_mode "sip"
+	config_get sip_uri main sip_uri ""
+	config_get custom_file main custom_file ""
+	config_get_bool log_enabled main log_enabled 0
+	config_get log_file main log_file "/tmp/fakesip.log"
+	config_get_bool silent main silent 0
+	config_get_bool skip_fw main skip_fw 0
+
+	config_get nfqnum_raw main nfqnum "513"
+	config_get fwmark_raw main fwmark "0x10000"
+	config_get fwmask_raw main fwmask "0"
+	config_get repeat_raw main repeat "2"
+	config_get ttl_raw main ttl "3"
+	config_get_bool no_hop_est main no_hop_est 0
+	config_get dynamic_pct_raw main dynamic_pct "0"
+
+	nfqnum=$(parse_uint "$nfqnum_raw") || { logger -t fakesip -p daemon.err "Invalid nfqnum: $nfqnum_raw"; return 1; }
+	fwmark=$(parse_uint "$fwmark_raw") || { logger -t fakesip -p daemon.err "Invalid fwmark: $fwmark_raw"; return 1; }
+	fwmask=$(parse_uint "$fwmask_raw") || { logger -t fakesip -p daemon.err "Invalid fwmask: $fwmask_raw"; return 1; }
+	repeat=$(parse_uint "$repeat_raw") || { logger -t fakesip -p daemon.err "Invalid repeat: $repeat_raw"; return 1; }
+	ttl=$(parse_uint "$ttl_raw") || { logger -t fakesip -p daemon.err "Invalid ttl: $ttl_raw"; return 1; }
+	dynamic_pct=$(parse_uint "$dynamic_pct_raw") || { logger -t fakesip -p daemon.err "Invalid dynamic_pct: $dynamic_pct_raw"; return 1; }
+
+	[ "$nfqnum" -ge 1 ] && [ "$nfqnum" -le 4294967295 ] || { logger -t fakesip -p daemon.err "nfqnum out of range"; return 1; }
+	[ "$fwmark" -ge 1 ] && [ "$fwmark" -le 4294967295 ] || { logger -t fakesip -p daemon.err "fwmark out of range"; return 1; }
+	[ "$fwmask" -le 4294967295 ] || { logger -t fakesip -p daemon.err "fwmask out of range"; return 1; }
+	[ "$repeat" -ge 1 ] && [ "$repeat" -le 10 ] || { logger -t fakesip -p daemon.err "repeat must be 1..10"; return 1; }
+	[ "$ttl" -ge 1 ] && [ "$ttl" -le 255 ] || { logger -t fakesip -p daemon.err "ttl must be 1..255"; return 1; }
+	[ "$dynamic_pct" -le 99 ] || { logger -t fakesip -p daemon.err "dynamic_pct must be 0..99"; return 1; }
+
+	if [ "$fwmask" -ne 0 ]; then
+		check_and=$((fwmark & fwmask))
+		if [ "$check_and" -ne "$fwmark" ]; then
+			logger -t fakesip -p daemon.err "Invalid fwmask ($fwmask): (fwmark & fwmask) != fwmark"
+			return 1
+		fi
+	fi
+
+	if [ "$dynamic_pct" -gt 0 ] && [ "$no_hop_est" -eq 1 ]; then
+		logger -t fakesip -p daemon.err "dynamic_pct > 0 cannot be used with no_hop_est enabled"
+		return 1
+	fi
+
+	IFACE_ARGS=""
+	add_iface_arg() {
+		local iface="$1"
+		[ -n "$iface" ] && IFACE_ARGS="$IFACE_ARGS -i $iface"
+	}
+	config_list_foreach main interface add_iface_arg
+	[ -n "$IFACE_ARGS" ] || { logger -t fakesip -p daemon.err "No network interface selected"; return 1; }
+
+	EXTRA_ARGS="-n $nfqnum -m $fwmark -x $fwmask -r $repeat -t $ttl"
+
+	case "$proto" in
+		ipv4) EXTRA_ARGS="$EXTRA_ARGS -4" ;;
+		ipv6) EXTRA_ARGS="$EXTRA_ARGS -6" ;;
+		*)    EXTRA_ARGS="$EXTRA_ARGS -4 -6" ;;
+	esac
+
+	case "$direction" in
+		inbound)  EXTRA_ARGS="$EXTRA_ARGS -0" ;;
+		outbound) EXTRA_ARGS="$EXTRA_ARGS -1" ;;
+		*)        EXTRA_ARGS="$EXTRA_ARGS -0 -1" ;;
+	esac
+
+	if [ "$payload_mode" = "custom" ]; then
+		if [ -z "$custom_file" ] || [ ! -f "$custom_file" ]; then
+			logger -t fakesip -p daemon.err "Custom payload file missing: $custom_file"
+			return 1
+		fi
+		EXTRA_ARGS="$EXTRA_ARGS -b $custom_file"
+	else
+		if [ -n "$sip_uri" ]; then
+			EXTRA_ARGS="$EXTRA_ARGS -u $sip_uri"
+		fi
+	fi
+
+	[ "$skip_fw" -eq 1 ] && EXTRA_ARGS="$EXTRA_ARGS -f"
+	[ "$no_hop_est" -eq 1 ] && EXTRA_ARGS="$EXTRA_ARGS -g"
+	[ "$dynamic_pct" -gt 0 ] && EXTRA_ARGS="$EXTRA_ARGS -y $dynamic_pct"
+	[ "$silent" -eq 1 ] && EXTRA_ARGS="$EXTRA_ARGS -s"
+
+	if [ "$log_enabled" -eq 1 ]; then
+		[ -z "$log_file" ] && log_file="/tmp/fakesip.log"
+		mkdir -p "$(dirname "$log_file")" 2>/dev/null
+		prune_log_24h "$log_file"
+		EXTRA_ARGS="$EXTRA_ARGS -w $log_file"
+	else
+		EXTRA_ARGS="$EXTRA_ARGS -s"
+	fi
+
+	return 0
+}
+
+start_service() {
+	config_load "$CONFIG"
+	validate_and_build_args || return 0
+
+	procd_open_instance
+	# shellcheck disable=SC2086
+	procd_set_param command "$PROG" $IFACE_ARGS $EXTRA_ARGS
+	procd_set_param respawn 3600 5 0
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+reload_service() {
+	stop
+	start
+}
+
+service_triggers() {
+	procd_add_reload_trigger "$CONFIG"
+}
