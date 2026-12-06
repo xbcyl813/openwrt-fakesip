@@ -1,6 +1,0 @@
-#!/bin/sh
-[ "$ACTION" = "ifup" ] || exit 0
-. /lib/functions.sh
-config_load fakesip
-config_get_bool enabled main enabled 0
-[ "$enabled" -eq 1 ] && /etc/init.d/fakesip reload >/dev/null 2>&1
