@@ -1,0 +1,20 @@
+#!/bin/sh
+
+[ "$ACTION" = "ifup" ] || [ "$ACTION" = "ifupdate" ] || exit 0
+
+. /lib/functions.sh
+config_load fakesip
+
+config_get_bool enabled main enabled 0
+[ "$enabled" -eq 1 ] || exit 0
+
+matched=0
+check_iface() {
+	[ "$1" = "$INTERFACE" ] && matched=1
+}
+config_list_foreach main iface check_iface
+
+if [ "$matched" -eq 1 ]; then
+	logger -t fakesip "Interface $INTERFACE ($ACTION), reloading fakesip rules"
+	/etc/init.d/fakesip reload
+fi
