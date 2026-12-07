@@ -2,6 +2,13 @@ name: Build and Release FakeSIP Packages
 
 on:
   push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'fakesip/**'
+      - 'luci-app-fakesip/**'
+      - '.github/workflows/build.yml'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -77,14 +84,13 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
         run: |
           SRC_ROOT="fakesip-src"
-          # 兼容仓库根目录直接放 fakesip/ 与 luci-app-fakesip/，或放在 fakesip-openwrt-full/ 子目录的情况
           if [ ! -d "${SRC_ROOT}/fakesip" ] && [ -d "${SRC_ROOT}/fakesip-openwrt-full/fakesip" ]; then
             SRC_ROOT="fakesip-openwrt-full-src"
             mv fakesip-src/fakesip-openwrt-full "$SRC_ROOT"
           fi
 
-          test -d "${SRC_ROOT}/fakesip"
-          test -d "${SRC_ROOT}/luci-app-fakesip"
+          test -f "${SRC_ROOT}/fakesip/Makefile"
+          test -f "${SRC_ROOT}/luci-app-fakesip/Makefile"
 
           rm -rf sdk/package/fakesip sdk/package/luci-app-fakesip
           cp -r "${SRC_ROOT}/fakesip" sdk/package/
@@ -96,7 +102,7 @@ jobs:
             sdk/package/fakesip/files/fakesip.hotplug \
             sdk/package/fakesip/files/log_trim.sh || true
 
-          TARGET_VER="$INPUT_VER"
+          TARGET_VER="$(printf '%s' "$INPUT_VER" | tr -d '[:space:]')"
           if [ -z "$TARGET_VER" ] && [ "$REF_TYPE" = "tag" ]; then
             TARGET_VER="${REF_NAME#v}"
           fi
@@ -127,6 +133,7 @@ jobs:
             stem="${base%.*}"
             cp "$pkg" "release_files/${stem}_ow${SDK_VER}_x86_64.${ext}"
           done < <(find sdk/bin/ -type f \( -name "*fakesip*.ipk" -o -name "*fakesip*.apk" \) -print0)
+          test -n "$(ls -A release_files/)"
           ls -lh release_files/
 
       - name: Upload build artifacts
