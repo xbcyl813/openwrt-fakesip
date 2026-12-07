@@ -2,13 +2,6 @@ name: Build and Release FakeSIP Packages
 
 on:
   push:
-    branches:
-      - main
-      - master
-    paths:
-      - 'fakesip/**'
-      - 'luci-app-fakesip/**'
-      - '.github/workflows/build.yml'
     tags:
       - 'v*'
   workflow_dispatch:
