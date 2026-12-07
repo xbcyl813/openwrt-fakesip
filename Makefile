@@ -28,6 +28,7 @@ endef
 
 define Build/Compile
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_CPPFLAGS) \
+		-DPROGNAME=\"$(PKG_NAME)\" -DVERSION=\"$(PKG_VERSION)\" \
 		-O2 -Wall -Wextra \
 		-o $(PKG_BUILD_DIR)/fakesip \
 		$(PKG_BUILD_DIR)/fakesip.c \
@@ -57,35 +58,3 @@ define Package/fakesip/conffiles
 endef
 
 $(eval $(call BuildPackage,fakesip))
-```[cite: 2]
-
----
-
-### 2. `luci-app-fakesip/Makefile`（LuCI 前端管理包）
-
-```makefile
-include $(TOPDIR)/rules.mk
-
-PKG_NAME:=luci-app-fakesip
-PKG_VERSION:=1.0.0
-PKG_RELEASE:=1
-
-LUCI_TITLE:=LuCI support for FakeSIP
-LUCI_DEPENDS:=+luci-base +fakesip
-LUCI_PKGARCH:=all
-
-include $(TOPDIR)/feeds/luci/luci.mk
-
-# call BuildPackage - OpenWrt buildroot signature
-```[cite: 2]
-
----
-
-### 关键细节提醒
-* **缩进必须为 Tab（`\t`）**：OpenWrt `Makefile` 配方行（如 `mkdir -p`、`$(CP)`、`$(INSTALL_DIR)`）如果被编辑器或网页复制转成空格，编译会直接报错。
-* **在 `make menuconfig` 中的位置**：
-  * `fakesip`：位于 **Network → fakesip**[cite: 2]
-  * `luci-app-fakesip`：位于 **LuCI → Applications → luci-app-fakesip**[cite: 2]
-* **工作流联动说明**：之前给你的 `build.yml` 会自动用 `sed` 替换 `PKG_VERSION:=...` 为 Tag/输入版本号[cite: 1, 2]，并分别编译 `fakesip` 与 `luci-app-fakesip`[cite: 1, 2]。
-
-你现在是在本地跑 `make menuconfig` 排查，还是已经把 `Makefile` 放进仓库准备跑 GitHub Actions 了？
