@@ -1,0 +1,40 @@
+#!/bin/sh
+
+[ "$ACTION" = "ifup" ] || exit 0
+[ -n "$INTERFACE" ] || exit 0
+
+. /lib/functions.sh
+[ -f /lib/functions/network.sh ] && . /lib/functions/network.sh
+
+config_load fakesip
+
+config_get_bool enabled main enabled 0
+[ "$enabled" -eq 1 ] || exit 0
+
+matched=0
+check_iface() {
+	local entry="$1"
+	local dev=""
+
+	[ -n "$entry" ] || return 0
+	if [ "$entry" = "$INTERFACE" ]; then
+		matched=1
+		return 0
+	fi
+
+	if type network_get_device >/dev/null 2>&1; then
+		network_get_device dev "$entry"
+		[ -z "$dev" ] && type network_get_physdev >/dev/null 2>&1 && network_get_physdev dev "$entry"
+	fi
+
+	if [ -n "$dev" ] && [ "$dev" = "$INTERFACE" ]; then
+		matched=1
+	fi
+}
+
+config_list_foreach main iface check_iface
+
+if [ "$matched" -eq 1 ]; then
+	logger -t fakesip "Interface $INTERFACE ($ACTION), reloading fakesip service"
+	/etc/init.d/fakesip reload
+fi

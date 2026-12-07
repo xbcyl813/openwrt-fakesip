@@ -1,0 +1,408 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/bin/fakesip
+LOG_FILE=/tmp/fakesip.log
+
+[ -f /lib/functions/network.sh ] && . /lib/functions/network.sh
+
+RESOLVED_IFACES=""
+IFACE_COUNT=0
+HAS_VALID_IFACE=0
+
+parse_u32() {
+	local val
+	val=$(printf '%s' "$1" | tr -d '[:space:]')
+	[ -n "$val" ] || return 1
+
+	case "$val" in
+		0[xX][0-9a-fA-F]*)
+			[ "${#val}" -gt 2 ] || return 1
+			;;
+		*[!0-9]*)
+			return 1
+			;;
+	esac
+
+	val=$((val + 0)) 2>/dev/null || return 1
+	[ "$val" -ge 0 ] && [ "$val" -le 4294967295 ] || return 1
+	printf '%u' "$val"
+}
+
+fallback_range_u32() {
+	local raw="$1"
+	local min_v="$2"
+	local max_v="$3"
+	local def_v="$4"
+	local v
+
+	v=$(parse_u32 "$raw") || {
+		printf '%s' "$def_v"
+		return 0
+	}
+	if [ "$v" -lt "$min_v" ] || [ "$v" -gt "$max_v" ]; then
+		printf '%s' "$def_v"
+		return 0
+	fi
+	printf '%s' "$v"
+}
+
+normalize_fw_pair() {
+	local mark_raw="${1:-0x10000}"
+	local mask_raw="${2:-0}"
+	local mark mask
+
+	mark=$(parse_u32 "$mark_raw") || mark=65536
+	[ "$mark" -gt 0 ] || mark=65536
+
+	[ -z "$mask_raw" ] && mask_raw=0
+	mask=$(parse_u32 "$mask_raw") || mask=0
+
+	if [ "$mask" -eq 0 ]; then
+		mask="$mark"
+	elif [ $((mark & mask)) -ne "$mark" ]; then
+		logger -t fakesip -p daemon.err "Invalid fwmask ($mask_raw) for fwmark ($mark_raw), aligning mask to fwmark"
+		mask="$mark"
+	fi
+
+	printf '%u %u' "$mark" "$mask"
+}
+
+cleanup_fw_rules() {
+	local mark="${1:-0x10000}"
+	local mask="${2:-0}"
+	local qnum="${3:-513}"
+	local pair mark_u mask_u mark_arg qnum_arg
+
+	pair=$(normalize_fw_pair "$mark" "$mask")
+	mark_u=$(printf '%s' "$pair" | awk '{print $1}')
+	mask_u=$(printf '%s' "$pair" | awk '{print $2}')
+	qnum=$(fallback_range_u32 "$qnum" 1 65535 513)
+
+	if command -v nft >/dev/null 2>&1; then
+		nft delete table ip fakesip >/dev/null 2>&1
+		nft delete table ip6 fakesip >/dev/null 2>&1
+	fi
+
+	mark_arg=$(printf '0x%x/0x%x' "$mark_u" "$mask_u")
+	qnum_arg="$qnum"
+
+	for ipt in iptables ip6tables; do
+		command -v "$ipt" >/dev/null 2>&1 || continue
+		for chain in PREROUTING POSTROUTING; do
+			while "$ipt" -t mangle -D "$chain" -p udp \
+				-m conntrack --ctstate NEW,ESTABLISHED,RELATED \
+				-m connbytes --connbytes 1:5 --connbytes-dir both --connbytes-mode packets \
+				-m mark ! --mark "$mark_arg" \
+				-j NFQUEUE --queue-num "$qnum_arg" --queue-bypass >/dev/null 2>&1; do
+				:
+			done
+		done
+	done
+}
+
+insert_lan_bypass_for_dir() {
+	local family="$1"
+	local chain="$2"
+	local dir="$3"
+	local v4_lan_daddr="{ 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 255.255.255.255 }"
+	local v4_lan_saddr="{ 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 }"
+	local v4_mcast_bcast="{ 224.0.0.0/4, 255.255.255.255 }"
+	local v6_lan_addrs="{ ::1, fc00::/7, fe80::/10, ff00::/8 }"
+	local v6_mcast="{ ff00::/8 }"
+
+	nft list chain "$family" fakesip "$chain" >/dev/null 2>&1 || return 0
+
+	if [ "$family" = "ip" ]; then
+		case "$dir" in
+			out|outbound)
+				if [ "$chain" = "postrouting" ]; then
+					nft insert rule ip fakesip "$chain" meta l4proto udp ip daddr "$v4_lan_daddr" accept
+				elif [ "$chain" = "prerouting" ]; then
+					nft insert rule ip fakesip "$chain" meta l4proto udp ip daddr "$v4_mcast_bcast" accept
+					nft insert rule ip fakesip "$chain" meta l4proto udp ip saddr "$v4_lan_saddr" ip daddr "$v4_lan_daddr" accept
+				fi
+				;;
+			in|inbound)
+				if [ "$chain" = "prerouting" ]; then
+					nft insert rule ip fakesip "$chain" meta l4proto udp ip saddr "$v4_lan_saddr" accept
+				elif [ "$chain" = "postrouting" ]; then
+					nft insert rule ip fakesip "$chain" meta l4proto udp ip saddr "$v4_lan_saddr" ip daddr "$v4_lan_daddr" accept
+				fi
+				;;
+			*)
+				nft insert rule ip fakesip "$chain" meta l4proto udp ip saddr "$v4_lan_saddr" ip daddr "$v4_lan_daddr" accept
+				;;
+		esac
+	elif [ "$family" = "ip6" ]; then
+		case "$dir" in
+			out|outbound)
+				if [ "$chain" = "postrouting" ]; then
+					nft insert rule ip6 fakesip "$chain" meta l4proto udp ip6 daddr "$v6_lan_addrs" accept
+				elif [ "$chain" = "prerouting" ]; then
+					nft insert rule ip6 fakesip "$chain" meta l4proto udp ip6 daddr "$v6_mcast" accept
+					nft insert rule ip6 fakesip "$chain" meta l4proto udp ip6 saddr "$v6_lan_addrs" ip6 daddr "$v6_lan_addrs" accept
+				fi
+				;;
+			in|inbound)
+				if [ "$chain" = "prerouting" ]; then
+					nft insert rule ip6 fakesip "$chain" meta l4proto udp ip6 saddr "$v6_lan_addrs" accept
+				elif [ "$chain" = "postrouting" ]; then
+					nft insert rule ip6 fakesip "$chain" meta l4proto udp ip6 saddr "$v6_lan_addrs" ip6 daddr "$v6_lan_addrs" accept
+				fi
+				;;
+			*)
+				nft insert rule ip6 fakesip "$chain" meta l4proto udp ip6 saddr "$v6_lan_addrs" ip6 daddr "$v6_lan_addrs" accept
+				;;
+		esac
+	fi
+}
+
+apply_bypass_nft_rules() {
+	local bypass_lan="$1"
+	local ip_mode="$2"
+	local direction="$3"
+	local i=0
+
+	[ "$bypass_lan" -eq 1 ] || return 0
+	command -v nft >/dev/null 2>&1 || return 0
+
+	while [ "$i" -lt 15 ]; do
+		if nft list table ip fakesip >/dev/null 2>&1 || nft list table ip6 fakesip >/dev/null 2>&1; then
+			break
+		fi
+		sleep 1
+		i=$((i + 1))
+	done
+
+	for ch in prerouting postrouting; do
+		case "$ip_mode" in
+			v4|ipv4|dual|"")
+				insert_lan_bypass_for_dir ip "$ch" "$direction"
+				;;
+		esac
+		case "$ip_mode" in
+			v6|ipv6|dual|"")
+				insert_lan_bypass_for_dir ip6 "$ch" "$direction"
+				;;
+		esac
+	done
+}
+
+find_fakesip_pids() {
+	local pid cmdline
+	for pid in /proc/[0-9]*; do
+		pid="${pid#/proc/}"
+		[ "$pid" = "$$" ] || [ "$pid" = "$PPID" ] && continue
+		[ -r "/proc/$pid/cmdline" ] || continue
+		cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)
+		case "$cmdline" in
+			"/usr/bin/fakesip "*|"/usr/bin/fakesip")
+				printf '%s ' "$pid"
+				;;
+		esac
+	done
+}
+
+stop_fakesip_procs() {
+	local pids pid waited
+
+	pids=$(find_fakesip_pids)
+	[ -n "$pids" ] || return 0
+
+	for pid in $pids; do
+		kill -TERM "$pid" >/dev/null 2>&1
+	done
+
+	waited=0
+	while [ "$waited" -lt 2 ]; do
+		pids=$(find_fakesip_pids)
+		[ -z "$pids" ] && return 0
+		sleep 1
+		waited=$((waited + 1))
+	done
+
+	pids=$(find_fakesip_pids)
+	for pid in $pids; do
+		kill -KILL "$pid" >/dev/null 2>&1
+	done
+}
+
+is_netdev_present() {
+	local dev="$1"
+	[ -n "$dev" ] || return 1
+	if command -v ip >/dev/null 2>&1; then
+		ip link show dev "$dev" >/dev/null 2>&1 && return 0
+	fi
+	[ -d "/sys/class/net/$dev" ] && return 0
+	return 1
+}
+
+collect_iface_entry() {
+	local iface="$1"
+	local dev=""
+	local existing
+
+	[ -n "$iface" ] || return 0
+	IFACE_COUNT=$((IFACE_COUNT + 1))
+
+	if type network_get_device >/dev/null 2>&1; then
+		network_get_device dev "$iface"
+		[ -z "$dev" ] && type network_get_physdev >/dev/null 2>&1 && network_get_physdev dev "$iface"
+	fi
+	[ -n "$dev" ] || dev="$iface"
+
+	for existing in $RESOLVED_IFACES; do
+		[ "$existing" = "$dev" ] && return 0
+	done
+
+	RESOLVED_IFACES="$RESOLVED_IFACES $dev"
+	if is_netdev_present "$dev"; then
+		HAS_VALID_IFACE=1
+	fi
+}
+
+append_collected_ifaces() {
+	local dev
+	for dev in $RESOLVED_IFACES; do
+		procd_append_param command -i "$dev"
+	done
+}
+
+start_service() {
+	local enabled ip_mode direction payload_mode sip_uri custom_file
+	local bypass_lan enable_log silent skip_fw_rules nfqnum fwmark fwmask
+	local repeat ttl disable_hop_est dynamic_pct mark_mask_pair mark_val mask_val
+
+	config_load fakesip
+	config_get nfqnum main nfqnum '513'
+	config_get fwmark main fwmark '0x10000'
+	config_get fwmask main fwmask '0'
+	config_get_bool enabled main enabled 0
+
+	if [ "$enabled" -ne 1 ]; then
+		stop_fakesip_procs
+		cleanup_fw_rules "$fwmark" "$fwmask" "$nfqnum"
+		return 0
+	fi
+
+	RESOLVED_IFACES=""
+	IFACE_COUNT=0
+	HAS_VALID_IFACE=0
+	config_list_foreach main iface collect_iface_entry
+
+	if [ "$IFACE_COUNT" -eq 0 ]; then
+		logger -t fakesip -p daemon.err "Refusing to start: no target interface configured"
+		cleanup_fw_rules "$fwmark" "$fwmask" "$nfqnum"
+		return 1
+	fi
+
+	if [ "$HAS_VALID_IFACE" -eq 0 ]; then
+		logger -t fakesip -p daemon.warn "Target interface(s) [$RESOLVED_IFACES ] not yet present in kernel, starting anyway"
+	fi
+
+	config_get ip_mode main ip_mode 'dual'
+	config_get direction main direction 'both'
+	config_get payload_mode main payload_mode 'sip'
+	config_get sip_uri main sip_uri ''
+	config_get custom_file main custom_file ''
+	config_get_bool bypass_lan main bypass_lan 1
+	config_get_bool enable_log main enable_log 0
+	config_get_bool silent main silent 0
+	config_get_bool skip_fw_rules main skip_fw_rules 0
+	config_get repeat main repeat '2'
+	config_get ttl main ttl '3'
+	config_get_bool disable_hop_est main disable_hop_est 0
+	config_get dynamic_pct main dynamic_pct '0'
+
+	mark_mask_pair=$(normalize_fw_pair "$fwmark" "$fwmask")
+	mark_val=$(printf '%s' "$mark_mask_pair" | awk '{print $1}')
+	mask_val=$(printf '%s' "$mark_mask_pair" | awk '{print $2}')
+
+	nfqnum=$(fallback_range_u32 "$nfqnum" 1 65535 513)
+	repeat=$(fallback_range_u32 "$repeat" 1 10 2)
+	ttl=$(fallback_range_u32 "$ttl" 1 255 3)
+	dynamic_pct=$(fallback_range_u32 "$dynamic_pct" 0 99 0)
+
+	if [ "$disable_hop_est" -eq 1 ] && [ "$dynamic_pct" -gt 0 ]; then
+		logger -t fakesip -p daemon.err "disable_hop_est enabled, fallback dynamic_pct to 0"
+		dynamic_pct=0
+	fi
+
+	if [ "$payload_mode" = "custom" ]; then
+		if [ -z "$custom_file" ] || [ ! -f "$custom_file" ]; then
+			logger -t fakesip -p daemon.err "Custom payload file '$custom_file' unavailable, fallback to default SIP payload"
+			payload_mode="sip"
+			sip_uri=""
+		fi
+	fi
+
+	cleanup_fw_rules "$fwmark" "$fwmask" "$nfqnum"
+
+	if [ "$enable_log" -eq 1 ]; then
+		[ -e "$LOG_FILE" ] || : > "$LOG_FILE"
+	fi
+
+	procd_open_instance
+	procd_set_param command "$PROG"
+
+	append_collected_ifaces
+
+	case "$ip_mode" in
+		v4|ipv4) procd_append_param command -4 ;;
+		v6|ipv6) procd_append_param command -6 ;;
+	esac
+
+	case "$direction" in
+		out|outbound) procd_append_param command -1 ;;
+		in|inbound)   procd_append_param command -0 ;;
+	esac
+
+	if [ "$payload_mode" = "custom" ]; then
+		procd_append_param command -b "$custom_file"
+	elif [ -n "$sip_uri" ]; then
+		procd_append_param command -u "$sip_uri"
+	fi
+
+	[ "$bypass_lan" -eq 0 ] && procd_append_param command -B 0
+	[ "$skip_fw_rules" -eq 1 ] && procd_append_param command -f
+	procd_append_param command -n "$nfqnum"
+	procd_append_param command -m "$mark_val"
+	procd_append_param command -x "$mask_val"
+	procd_append_param command -r "$repeat"
+	procd_append_param command -t "$ttl"
+	[ "$disable_hop_est" -eq 1 ] && procd_append_param command -g
+	[ "$dynamic_pct" -gt 0 ] && procd_append_param command -y "$dynamic_pct"
+
+	if [ "$enable_log" -eq 1 ]; then
+		procd_append_param command -w "$LOG_FILE"
+		[ "$silent" -eq 1 ] && procd_append_param command -s
+	else
+		procd_append_param command -s
+	fi
+
+	procd_set_param respawn 3600 5 3
+	procd_set_param stderr 1
+	procd_close_instance
+
+	if [ "$skip_fw_rules" -ne 1 ] && [ "$bypass_lan" -eq 1 ]; then
+		(apply_bypass_nft_rules "$bypass_lan" "$ip_mode" "$direction") &
+	fi
+}
+
+stop_service() {
+	local nfqnum fwmark fwmask
+	config_load fakesip
+	config_get nfqnum main nfqnum '513'
+	config_get fwmark main fwmark '0x10000'
+	config_get fwmask main fwmask '0'
+	stop_fakesip_procs
+	cleanup_fw_rules "$fwmark" "$fwmask" "$nfqnum"
+}
+
+service_triggers() {
+	procd_add_reload_trigger "fakesip"
+}
