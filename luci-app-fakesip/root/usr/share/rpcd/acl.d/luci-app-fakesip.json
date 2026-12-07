@@ -1,0 +1,32 @@
+{
+	"luci-app-fakesip": {
+		"description": "Grant access to FakeSIP configuration, runtime status, custom payload upload and 24h logs",
+		"read": {
+			"uci": [ "fakesip" ],
+			"ubus": {
+				"service": [ "list" ],
+				"network.interface": [ "dump" ],
+				"file": [ "read", "exec" ]
+			},
+			"file": {
+				"/tmp/fakesip.log": [ "read" ],
+				"/etc/fakesip/*": [ "read" ],
+				"/usr/share/fakesip/log_trim.sh": [ "exec" ],
+				"/etc/init.d/fakesip": [ "exec" ],
+				"/usr/sbin/nft": [ "exec" ],
+				"/bin/pidof": [ "exec" ]
+			}
+		},
+		"write": {
+			"uci": [ "fakesip" ],
+			"file": {
+				"/tmp/fakesip.log": [ "write" ],
+				"/etc/fakesip": [ "write" ],
+				"/etc/fakesip/*": [ "write" ],
+				"/bin/mkdir": [ "exec" ],
+				"/usr/share/fakesip/log_trim.sh": [ "exec" ],
+				"/etc/init.d/fakesip": [ "exec" ]
+			}
+		}
+	}
+}
