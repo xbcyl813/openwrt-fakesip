@@ -34,12 +34,15 @@ endef
 define Package/fakesip/install
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/fakesip $(1)/usr/bin/fakesip
+	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) ./files/fakesip-ctl.sh $(1)/usr/sbin/fakesip-ctl
 	$(INSTALL_DIR) $(1)/usr/share/fakesip
 	$(INSTALL_BIN) ./files/log_trim.sh $(1)/usr/share/fakesip/log_trim.sh
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/fakesip.init $(1)/etc/init.d/fakesip
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
 	$(INSTALL_BIN) ./files/fakesip.hotplug $(1)/etc/hotplug.d/iface/95-fakesip
+	$(INSTALL_DIR) $(1)/etc/fakesip/payloads
 endef
 
 $(eval $(call BuildPackage,fakesip))
